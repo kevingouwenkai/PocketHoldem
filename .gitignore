@@ -1,0 +1,34 @@
+# Local signing credentials and secrets
+.local-signing/
+signing/
+*.p12
+*.pfx
+*.pass
+*.key
+*.pem
+*.jks
+*.keystore
+*.properties.local
+keystore.properties
+local.properties
+.env
+.env.*
+
+# Generated outputs and tool caches
+*.apk
+*.aab
+*.apks
+*.idsig
+*.class
+*.dex
+*.jar
+*.zip
+.gradle/
+build/
+out/
+sdk/
+__pycache__/
+*.py[cod]
+.devicecheck/
+.idea/
+.DS_Store

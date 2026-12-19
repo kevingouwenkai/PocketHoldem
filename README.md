@@ -1,2 +1,67 @@
-# PocketHoldem
-随手德扑 · 原生 Android 离线德州扑克练习应用，支持六人桌、九人桌，每次行动前可按需查看概率和建议。
+# 随手德扑 · PocketHoldem
+
+一款离线练习德州扑克的原生 Android 应用。每次轮到你，可以先想好打法，再打开「实时教练」查看建议和计算过程。只有你点选动作后，牌局才继续。
+
+<p align="center">
+  <img src="docs/screenshots/six-player.png" width="30%" alt="六人桌，翻牌前轮到玩家行动">
+  <img src="docs/screenshots/coach.png" width="30%" alt="九人桌翻牌，展开实时教练查看估算权益和过牌建议">
+  <img src="docs/screenshots/raise.png" width="30%" alt="选择加注金额并确认">
+</p>
+
+## 开始练习
+
+- **切换桌型**　点顶部桌名选择六人桌或九人桌。两张桌的进度分别保存在设备上，退出后可以继续。
+- **自己做决定**　可以过牌、下注、弃牌、跟注、加注或全下。可用动作随局面变化。加注金额表示本轮合计投入，确认后才会提交。
+- **随手看提示**　在行动区打开教练，点「怎么算的」查看计算过程。下一次轮到你时提示会收起。左上角可以选择完整提示、只看概率或自主练习。
+- **观察对手**　点对手头像查看风格。电脑玩家会根据位置、牌力和下注历史作出不同选择。
+
+仅使用虚拟筹码。每人起始 100 BB，1 BB 代表一个大盲注。应用无需登录，没有申请网络或其他系统权限。
+
+## 教练怎么算
+
+假设你拿着 8♠ 7♦，翻牌是 6♣ 5♥ K♠。任何一张 4 或 9 都能让你成顺，共有 8 张补牌。
+
+| 你能看到几张牌 | 命中至少一张补牌的概率 |
+| --- | --- |
+| 只看转牌 | 8 ÷ 47 ≈ 17.0% |
+| 一直看到河牌 | 1 − (39 ÷ 47) × (38 ÷ 46) ≈ 31.5% |
+
+命中补牌不保证赢下底池。教练会把成牌概率、摊牌权益和跟注门槛分开解释。
+
+- `Game.view(0)` 只向教练提供玩家底牌和公开局面，隐藏对手暗牌和未发出的牌。
+- 摊牌权益估算你平均分到的底池份额，计入平局与边池资格。大多数场景使用抽样模拟，河牌只剩一名对手时枚举可能的底牌组合。
+- 跟注门槛是本次需补的筹码除以跟注后能争夺的底池。后续下注和对手弃牌会影响决策。行动建议采用经验策略，未求解博弈均衡。
+
+## 构建 APK
+
+运行环境为 Android 8.0 及以上。构建使用 Linux x86_64、Python 3.9+、OpenJDK 21、curl 和 unzip。首次构建会下载并校验 Android SDK 和 Java 编译器。
+
+```sh
+export POCKET_SDK="$HOME/.cache/pocket-holdem/sdk"
+export POCKET_SIGNING_DIR="$HOME/.local/share/pocket-holdem/signing"
+python3 native/get_tools.py
+python3 native/build.py
+```
+
+构建产物为 `PocketHoldem-1.0.apk`。首次运行会生成本地签名，后续覆盖安装需保留同一签名。详见 [Android 构建说明](native/README.md)。
+
+## 运行测试
+
+```sh
+python3 native/test.py
+```
+
+测试脚本在 JVM 上使用校验过的 `org.json` 和 Eclipse ECJ。Android 应用使用系统提供的 JSON 实现。测试覆盖五张牌的全部组合、六人和九人牌局、边池分配、短筹码全下、存档恢复及教练可见信息。
+
+## 项目结构
+
+| 源文件 | 职责 |
+| --- | --- |
+| [Game.java](native/src/com/pocketpractice/holdem/Game.java) | 洗牌、行动顺序、牌型判断、结算、电脑对手和存档 |
+| [Coach.java](native/src/com/pocketpractice/holdem/Coach.java) | 对手范围、权益模拟、补牌分析和建议 |
+| [TableView.java](native/src/com/pocketpractice/holdem/TableView.java) | 原生牌桌绘制和座位交互 |
+| [MainActivity.java](native/src/com/pocketpractice/holdem/MainActivity.java) | 操作面板、提示开关、设置和进度保存 |
+
+## 许可
+
+项目原创代码使用 [MIT 许可证](LICENSE)。[Lucide](https://lucide.dev/) 图标及其衍生素材的许可见 [第三方声明](native/assets/LICENSE.txt)。头像来自 Zoish 的 [Notionists](https://www.dicebear.com/styles/notionists/)，通过 DiceBear 生成，采用 CC0 1.0。
