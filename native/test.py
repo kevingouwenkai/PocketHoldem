@@ -36,7 +36,7 @@ def tests():
                         "-encoding", "UTF-8", "-classpath", cache / "json.jar",
                         "-d", output, source / "Game.java", source / "Coach.java",
                         *sorted((HERE / "checks").glob("*.java"))], check=True)
-        for name in ("GameTest", "SessionTest"):
+        for name in ("GameTest", "SessionTest", "TournamentTest"):
             subprocess.run(["java", "-cp", os.pathsep.join([str(cache / "json.jar"), tmp]),
                             name], check=True)
 

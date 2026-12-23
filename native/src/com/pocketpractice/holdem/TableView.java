@@ -49,7 +49,7 @@ final class TableView extends View {
         }catch(IOException ex){throw new IllegalStateException("Missing "+name,ex);}
     }
     private String bb(int chips){
-        return (chips/g.bb)+(chips%g.bb==0?"":".5")+" BB";
+        return g.tournament?String.valueOf(chips):(chips/g.bb)+(chips%g.bb==0?"":".5")+" BB";
     }
     private static String label(int c){return SUITS[c/13]+FACES[c%13];}
     void setGame(Game game) {
@@ -146,7 +146,7 @@ final class TableView extends View {
         text(c,v.name,x-(pos*scale+3)/2,by,f*scale,v.folded?LIGHT:INK,medium,width);
         text(c,v.pos,x+(n*scale+3)/2,by,ps*scale,v.folded?LIGHT:GRAY,Typeface.DEFAULT,width);
         text(c,bb(v.stack),x,by+line,f,v.folded?LIGHT:0xff484848,Typeface.DEFAULT,width);
-        String state=won?"赢 "+bb(g.payouts[i]):v.folded?"弃牌":v.allin?"全下":acting?"思考中":v.last;
+        String state=g.ranks[i]>1?"第 "+g.ranks[i]+" 名":won?"赢 "+bb(g.payouts[i]):v.folded?"弃牌":v.allin?"全下":acting?"思考中":v.last;
         text(c,state,x,by+2*line,f*.98f,v.folded?LIGHT:GREEN,medium,width);
     }
     private void community(Canvas c){
@@ -155,22 +155,27 @@ final class TableView extends View {
         float ty=cy-ch/2-clamp(h*.037f,13,22);
         float size=clamp(h*.031f,12,14),number=size*1.32f;
         String amount=bb(g.pot).replace(" BB","");
-        float a=width("底池",size,medium),b=width(amount,number,Typeface.DEFAULT_BOLD),d=width("BB",size,medium);
+        float a=width("底池",size,medium),b=width(amount,number,Typeface.DEFAULT_BOLD),d=width(g.tournament?"筹码":"BB",size,medium);
         float x=(w-(size+3+a+b+d+14))/2;
         bitmap(c,coins,x+size*.5f+1,ty,size+2);
         x+=size+8;
         text(c,"底池",x+a/2,ty,size,INK,medium,a+1);x+=a+4;
         text(c,amount,x+b/2,ty,number,INK,Typeface.DEFAULT_BOLD,b+1);x+=b+5;
-        text(c,"BB",x+d/2,ty,size,INK,medium,d+1);
+        text(c,g.tournament?"筹码":"BB",x+d/2,ty,size,INK,medium,d+1);
         for(int i=0;i<5;i++)card(c,i<g.board.length?g.board[i]:-1,w/2+(i-2)*(ch*.73f+gap),cy,ch);
         int live=0;
         for(Game.Player v:g.players)if(!v.folded) live++;
         String state=g.done?(g.showdown?"摊牌":"本手结束"):live+" 人在局";
+        if(g.tournament&&!g.done)state=MainActivity.STREETS[g.street]+" · "+state;
         text(c,state,w/2,cy+ch/2+clamp(h*.031f,10,18),clamp(h*.026f,10,12),GRAY,Typeface.DEFAULT,w*.4f);
     }
     private void hero(Canvas c){
         Game.Player me=g.players[0];
         float f=clamp(11.5f+(h-275)*.012f,11.5f,14.5f);
+        if(me.cards.length==0){
+            text(c,"你 · 第 "+g.ranks[0]+" 名",w/2,h-40,f,INK,medium,w*.65f);
+            return;
+        }
         float ty=h-f*.65f-6, sy=ty-f*1.36f;
         float height=Math.min(clamp(h*(nine?.139f:.152f),44,nine?85:98),w*(nine?.205f:.26f));
         float cy=sy-height/2-f*1.42f;

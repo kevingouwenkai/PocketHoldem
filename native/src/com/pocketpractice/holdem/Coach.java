@@ -51,7 +51,7 @@ public final class Coach {
     }
     private static String pct(double x) { return dec(x*100)+"%"; }
     private static int openTier(String pos,int seats) {
-        if ("BTN".equals(pos)) return 7;
+        if ("BTN".equals(pos) || "BTN/SB".equals(pos)) return 7;
         if ("CO".equals(pos) || "SB".equals(pos)) return 6;
         if ("HJ".equals(pos) || "LJ".equals(pos) || ("UTG".equals(pos)&&seats==6)) return 5;
         return 4;
@@ -313,7 +313,7 @@ public final class Coach {
         r.equity=wins/((double)r.samples*total);
     }
 
-    private String amount(int chips) { return dec((double)chips/bb)+" BB"; }
+    private String amount(int chips) { return g.tournament?String.valueOf(chips):dec((double)chips/bb)+" BB"; }
     private void say(String action,String suggestion,String reason){
         r.action=action; r.suggestion="建议"+suggestion; r.reason=reason;
     }

@@ -43,7 +43,48 @@ public final class Game {
         }
     }
 
-    public final int bb=2,sb=1,buyin=200;
+    public int bb=2,sb=1,buyin=200;
+    public boolean tournament;
+    public int[] ranks;
+    private int[] openingRanks;
+    private static final int[] BLINDS={20,30,50,80,120,200,300,500,800,1200,2000,3000,6000,12000};
+    public int level(){return Math.min(BLINDS.length,1+(hand-1)/6);}
+    public int remaining(){
+        int count=0;
+        for(int rank:ranks) if(rank<=1) count++;
+        return count;
+    }
+    public boolean finished(){return tournament && remaining()==1;}
+    public static Game tournament(){
+        Game g=new Game(6);
+        g.tournament=true;
+        g.buyin=1000;
+        for(Player p:g.players)p.stack=g.buyin;
+        return g.next();
+    }
+    private int liveSeat(int from,int step){
+        for(int i=0;i<players.length;i++){
+            from=(from+step+players.length)%players.length;
+            if(ranks[from]==0)return from;
+        }
+        throw new IllegalStateException("无可用座位");
+    }
+    // Higher opening stack takes precedence. Equal stacks use clockwise order left of BTN.
+    private void classify(){
+        int place=remaining();
+        ArrayList<Integer> out=new ArrayList<>();
+        for(int i=1;i<=6;i++){
+            int id=(button+i)%6;
+            if(openingStacks[id]>0 && players[id].stack==0)out.add(id);
+        }
+        out.sort((a,b)->Integer.compare(openingStacks[b],openingStacks[a]));
+        place-=out.size();
+        for(int id:out){
+            ranks[id]=++place;
+            log.add(players[id].name+" 出局 · 第 "+place+" 名");
+        }
+        if(remaining()==1)for(Player p:players)if(p.stack>0)ranks[p.id]=1;
+    }
     public int hand,button,street,actor=-1,bet,minRaise,pot;
     public boolean done=true,showdown;
     public Player[] players;
@@ -125,7 +166,7 @@ public final class Game {
     }
     private Game(int n) {
         if (n!=6 && n!=9) throw new IllegalArgumentException("请选择六人桌或九人桌");
-        players=new Player[n];
+        players=new Player[n]; ranks=new int[n];
         button=n-4;
         for (int i=0;i<n;i++) {
             Player p=new Player();
@@ -136,31 +177,50 @@ public final class Game {
     public static Game create(int n) { return new Game(n).next(); }
     public Game next() {
         if (!done) throw new IllegalStateException("本手还未结束");
-        return start(shuffle());
+        if(finished())throw new IllegalStateException("比赛已结束");
+        int dealer=(button+1)%players.length;
+        if(tournament && hand>0){
+            int big=liveSeat(history.get(1).id,1);
+            dealer=liveSeat(big,-1);
+            if(remaining()>2)dealer=liveSeat(dealer,-1);
+        }
+        return start(shuffle(),dealer);
     }
-    private Game start(int[] shuffled) {
+    private Game start(int[] shuffled,int dealer) {
         int n=players.length;
-        hand++; button=(button+1)%n; street=0; board=new int[0]; deck=shuffled;
+        hand++; button=dealer; street=0; board=new int[0]; deck=shuffled;
+        if(tournament){bb=BLINDS[level()-1];sb=bb/2;}
+        openingRanks=ranks.clone();
         cursor=deck.length; bet=bb; minRaise=bb; pot=0; actor=-1; done=false; showdown=false;
         history.clear(); log.clear(); pots.clear();
         payouts=new int[n]; refunds=new int[n]; openingStacks=new int[n];
-        for (int i=0; i<n; i++) {
-            Player p=players[(button+i)%n];
+        int count=remaining(),id=button;
+        int[] seats=new int[count];
+        for(Player p:players){
             openingStacks[p.id]=p.stack;
-            if (p.stack==0) {
+            p.folded=ranks[p.id]>0;
+            p.cards=new int[p.folded?0:2];
+            p.bet=p.total=0; p.allin=false; p.last=""; p.actedAt=-1;
+            p.pos=p.folded?"出局":"";
+            if (!tournament && p.stack==0) {
                 p.stack=buyin;
                 log.add(p.name+" 补充 "+amount(buyin));
             }
-            p.pos=(n==6?SIX:NINE)[i]; p.cards=new int[2]; p.bet=0; p.total=0;
-            p.folded=false; p.allin=false; p.last=""; p.actedAt=-1;
         }
-        for (int i=0; i<n*2; i++) players[(button+i+1)%n].cards[i/n]=deck[--cursor];
-        post(players[(button+1)%n],sb,"sb");
-        post(players[(button+2)%n],bb,"bb");
-        advance((button+2)%n);
+        for(int i=0;i<count;i++){
+            seats[i]=id;
+            players[id].pos=count==2?(i==0?"BTN/SB":"BB"):
+                (n==9?NINE:SIX)[i<3?i:i+n-count];
+            id=liveSeat(id,1);
+        }
+        for(int i=0;i<count*2;i++)players[seats[(i+1)%count]].cards[i/count]=deck[--cursor];
+        post(players[seats[count==2?0:1]],sb,"sb");
+        int big=seats[count==2?1:2];
+        post(players[big],bb,"bb");
+        advance(big);
         return this;
     }
-    private String amount(int chips) { return chips/2+(chips%2==0?"":".5")+" BB"; }
+    private String amount(int chips) { return tournament?String.valueOf(chips):chips/2+(chips%2==0?"":".5")+" BB"; }
     private void commit(Player p,int paid) {
         p.stack-=paid; p.total+=paid; p.bet+=paid; pot+=paid; p.allin=p.stack==0;
     }
@@ -312,12 +372,14 @@ public final class Game {
             p.stack+=won;
             if (won>0) log.add(p.name+" 赢得 "+amount(won));
         }
+        if(tournament)classify();
     }
 
     /** Independent public snapshot, with no future cards or unrevealed opponents. */
     public Game view() { return view(0); }
     public Game view(int id) {
         Game v=new Game(players.length);
+        v.tournament=tournament; v.ranks=ranks.clone(); v.bb=bb; v.sb=sb; v.buyin=buyin;
         v.hand=hand; v.button=button; v.street=street; v.actor=actor;
         v.bet=bet; v.minRaise=minRaise; v.pot=pot; v.done=done; v.showdown=showdown;
         v.board=board.clone(); v.payouts=payouts.clone(); v.refunds=refunds.clone();
@@ -386,7 +448,7 @@ public final class Game {
         double price=l.call/(double)Math.max(1,eligible+l.call);
         if (street==0) {
             double value=strength(p.cards);
-            boolean late="BTN".equals(p.pos) || "CO".equals(p.pos);
+            boolean late="BTN".equals(p.pos) || "BTN/SB".equals(p.pos) || "CO".equals(p.pos);
             double position=late?.044:"BB".equals(p.pos)?.05:"SB".equals(p.pos)?.02:p.pos.startsWith("UTG")?-.03:0;
             double threshold=.697-(loose?.075:0)-position+Math.min(.24,Math.log(1.+(double)l.call/bb)/Math.log(2)*.065-.065);
             double amend=(RANDOM.nextDouble()-.5)*.115;
@@ -431,7 +493,9 @@ public final class Game {
                 Action a=history.get(i);
                 moves.put(a.type).put(a.to);
             }
-            return new JSONObject().put("v",1).put("hand",hand).put("button",button)
+            JSONArray places=new JSONArray();
+            for(int rank:openingRanks)places.put(rank);
+            return new JSONObject().put("v",1).put("tournament",tournament).put("places",places).put("hand",hand).put("button",button)
                 .put("stacks",stacks).put("deck",order).put("moves",moves).toString();
         } catch (JSONException ex) { throw new IllegalStateException(ex); }
     }
@@ -444,7 +508,7 @@ public final class Game {
             int button=data.getInt("button"),number=data.getInt("hand");
             if (data.getInt("v")!=1 || button<0 || button>=n || number<1 || order.length()!=52 || moves.length()%2!=0)
                 throw new IllegalArgumentException("无效的牌局");
-            g.button=(button+n-1)%n; g.hand=number-1;
+            g.hand=number-1;
             int[] deck=new int[52];
             boolean[] seen=new boolean[52];
             for (int i=0;i<52;i++) {
@@ -457,7 +521,21 @@ public final class Game {
                 if (stack<0) throw new IllegalArgumentException("无效筹码");
                 g.players[i].stack=stack;
             }
-            g.start(deck);
+            if(data.optBoolean("tournament",false)){
+                g.tournament=true; g.buyin=1000;
+                JSONArray places=data.getJSONArray("places");
+                int total=0;
+                boolean[] used=new boolean[7];
+                for(Player p:g.players){
+                    int rank=places.getInt(p.id);
+                    if(rank<0 || rank>6 || rank==1 || (rank>0 && used[rank]) ||
+                       (rank==0)!=(p.stack>0) || p.stack>6000)throw new IllegalArgumentException();
+                    used[rank]=true; g.ranks[p.id]=rank; total+=p.stack;
+                }
+                if(n!=6 || total!=6000 || g.remaining()<2 || g.ranks[button]!=0)throw new IllegalArgumentException();
+                for(int i=g.remaining()+1;i<=6;i++)if(!used[i])throw new IllegalArgumentException();
+            }
+            g.start(deck,button);
             for (int i=0;i<moves.length();i+=2) g.act(moves.getString(i),moves.getInt(i+1));
             return g;
         } catch (JSONException ex) { throw new IllegalArgumentException("无法读取牌局",ex); }

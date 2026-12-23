@@ -23,8 +23,9 @@ public final class MainActivity extends Activity {
     final ExecutorService executor=Executors.newSingleThreadExecutor();
     SharedPreferences prefs;
     Game g;
+    static final int CUP=16; // Separate preference slot for the six-seat event.
     int size, speed, level, revision;
-    boolean resumed, teaching, busy;
+    boolean simulating,resumed, teaching, busy;
     long last;
     FrameLayout root,content,overlay;
     LinearLayout screen,bar,line,dock,sheet;
@@ -88,16 +89,17 @@ public final class MainActivity extends Activity {
         TextView t=txt(label,15,bg==BLACK?WHITE:BLACK,true);t.setGravity(Gravity.CENTER);
         click(t,bg,28,bg==WHITE,task);pad(t,3,2);return t;
     }
-    String bb(int value){return (value%2==0?String.valueOf(value/2):String.valueOf(value/2.0))+" BB";}
+    String bb(int value){return g.tournament?String.valueOf(value):(value%2==0?String.valueOf(value/2):String.valueOf(value/2.0))+" BB";}
     String pct(double v){return String.format(Locale.US,"%.1f",100*v).replaceAll("\\.0$","")+"%";}
-    String title(int n){return n==6?"六人桌":"九人桌";}
+    String title(int n){return n==CUP?"六人锦标赛":n==6?"六人桌":"九人桌";}
     boolean myTurn(){return !g.done&&g.actor==0;}
     void switchTo(int n,boolean reset){
         size=n;
         String raw=reset?null:prefs.getString("table"+n,null);
         g=null;
         if(raw!=null)try{g=Game.load(raw);}catch(Exception ignored){}
-        if(g==null||g.players.length!=n)g=Game.create(n);
+        if(g==null || g.tournament!=(n==CUP) || g.players.length!=(n==CUP?6:n))
+            g=n==CUP?Game.tournament():Game.create(n);
         close();render();
     }
     @Override public void onCreate(Bundle state){
@@ -124,12 +126,13 @@ public final class MainActivity extends Activity {
         screen=group(true);content.addView(screen,new FrameLayout.LayoutParams(Math.min(dp(535),getResources().getDisplayMetrics().widthPixels),-1,Gravity.CENTER));
         bar=group(false);line=group(false);table=new TableView(this);dock=group(true);
         full(screen,bar,-2);full(screen,line,-2);add(screen,table,-1,0,1);full(screen,dock,-2);
-        switchTo(prefs.getInt("size",6)==9?9:6,false);
+        int saved=prefs.getInt("size",6);
+        switchTo(saved==9||saved==CUP?saved:6,false);
         screen.addOnLayoutChangeListener((v,a,b,c,d,oa,ob,oc,od)->{
             if(d-b!=od-ob)main.post(()->{header();controls();});
         });
     }
-    @Override public void onPause(){resumed=false;main.removeCallbacks(ai);super.onPause();}
+    @Override public void onPause(){resumed=false;if(simulating)close();main.removeCallbacks(ai);super.onPause();}
     @Override public void onResume(){super.onResume();resumed=true;schedule();}
     @Override public void onDestroy(){revision++;executor.shutdownNow();main.removeCallbacksAndMessages(null);super.onDestroy();}
     @Override public void onBackPressed(){back();}
@@ -163,6 +166,14 @@ public final class MainActivity extends Activity {
         int h=winH()==2?36:27;
         add(line,txt("第 "+g.hand+" 手",12,GRAY,false),-2,h,0);
         flex(line);
+        if(g.tournament){
+            line.setVisibility(View.VISIBLE);
+            String stage=g.finished()?"1 人完赛":g.remaining()==2?"2 人单挑":g.remaining()+" 人";
+            add(line,txt(stage+" · Lv."+g.level()+" · "+g.sb+"/"+g.bb,12,BLACK,true),-2,h,0);
+            flex(line);
+            add(line,link("排名 ›",this::standings),-2,h,0);
+            return;
+        }
         for(int i=0;i<4;i++){
             gap(line,13);
             TextView label=txt(STREETS[i],12.5f,i==g.street?BLACK:0xff888888,i==g.street);
@@ -209,9 +220,11 @@ public final class MainActivity extends Activity {
             int net=g.payouts[0]-g.players[0].total;
             LinearLayout result=group(true);result.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
             full(result,txt(names.size()==1?names.get(0)+"赢得 "+bb(g.pot):names.size()+" 人分池",15,BLACK,true),-2);
-            full(result,txt((g.players[0].folded?"你已弃牌":g.showdown?Game.name(g.players[0].cards,g.board):"其他玩家均已弃牌")+" · 本手 "+(net>0?"+":"")+bb(net),12,GRAY,false),-2);
+            full(result,txt(g.tournament&&g.ranks[0]>0?"你的名次 · 第 "+g.ranks[0]+" 名":(g.players[0].folded?"你已弃牌":g.showdown?Game.name(g.players[0].cards,g.board):"其他玩家均已弃牌")+" · 本手 "+(net>0?"+":"")+bb(net),12,GRAY,false),-2);
             add(top,result,0,-1,1);add(top,link("详情  ›",this::result),60,-1,0);
-            add(choices,button("下一手",BLACK,()->{if(unlocked()){g.next();render();}}),0,-1,1);
+            if(g.finished())add(choices,button("查看最终排名",BLACK,this::standings),0,-1,1);
+            else if(g.tournament&&g.ranks[0]>0)add(choices,button("模拟至完赛 · 查看排名",BLACK,this::finishEvent),0,-1,1);
+            else add(choices,button("下一手",BLACK,()->{if(unlocked()){g.next();render();}}),0,-1,1);
         }else if(!myTurn()){
             Game.Player p=g.players[g.actor];
             add(top,txt(p.name+" 正在行动",14,GRAY,false),0,-1,1);add(top,txt(p.pos,13,GRAY,false),-2,-1,0);
@@ -278,6 +291,7 @@ public final class MainActivity extends Activity {
     View divider(){View v=new View(this);v.setBackgroundColor(RULE);return v;}
 
     void close(){
+        simulating=false;
         if(overlay!=null){content.removeView(overlay);overlay=null;sheet=null;}
         screen.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
         schedule();
@@ -321,7 +335,54 @@ public final class MainActivity extends Activity {
     void tables(){
         panel("选择牌桌");
         for(int n:new int[]{6,9})row(null,title(n),size==n?"当前牌桌":prefs.contains("table"+n)?"继续练习":"100 BB 起始筹码",size==n,()->switchTo(n,false));
-        note("两张牌桌分别保存进度，可以随时切换。");
+        row("UsersRound",title(CUP),size==CUP?"当前牌桌":prefs.contains("table"+CUP)?"继续比赛 / 查看赛果":"每人 1,000 · 淘汰制",size==CUP,()->switchTo(CUP,false));
+        note("三种模式分别存档。锦标赛从 10/20 开始，每 6 手升盲，输光即出局。");
+    }
+    void finishEvent(){
+        if(!g.tournament||g.ranks[0]==0||g.finished())return;
+        close();
+        Game event=g;
+        panel("正在模拟剩余牌局");
+        note("关闭即可暂停，已完成的牌局会保存。");
+        simulating=true;
+        View progress=overlay;
+        main.post(new Runnable(){
+            public void run(){
+                if(!resumed || g!=event || overlay!=progress)return;
+                if(g.done)g.next();
+                while(!g.done)g.ai();
+                render();
+                if(g.finished())standings();
+                else main.postDelayed(this,20);
+            }
+        });
+    }
+    void standings(){
+        panel(g.finished()?"最终排名":"锦标赛排名");
+        heading(g.ranks[0]>0?"你获得第 "+g.ranks[0]+" 名":"剩余 "+g.remaining()+" 人 · 第 "+g.level()+" 级");
+        ArrayList<Game.Player> order=new ArrayList<>();
+        for(Game.Player p:g.players)order.add(p);
+        order.sort((a,b)->g.ranks[a.id]!=g.ranks[b.id]?Integer.compare(g.ranks[a.id],g.ranks[b.id]):
+            Integer.compare(b.stack+(g.done?0:b.total),a.stack+(g.done?0:a.total)));
+        int i=0,previous=-1,place=0;
+        for(Game.Player p:order){
+            int chips=p.stack+(g.done?0:p.total);
+            i++;
+            if(chips!=previous)place=i;
+            previous=chips;
+            int rank=g.ranks[p.id];
+            LinearLayout item=group(false);
+            int color=p.id==0?GREEN:BLACK;
+            add(item,txt("第 "+(rank==0?place:rank)+" 名",14,color,true),80,44,0);
+            add(item,txt(p.name,15,color,p.id==0),0,44,1);
+            add(item,txt(rank>1?"已淘汰":chips+" 筹码",14,rank>1?GRAY:color,false),-2,44,0);
+            full(sheet,item,44);full(sheet,divider(),1);
+        }
+        if(g.finished())cta("开始新比赛",()->switchTo(CUP,true));
+        else if(g.ranks[0]>0)cta("模拟至完赛",this::finishEvent);
+        else cta("回到牌桌",this::close);
+        note("在赛玩家按最近结算的筹码排序。同手出局时，开局筹码较多者在前，相同则从庄家左侧起顺时针排序。");
+        note("每人 1,000 筹码，不补码。每 6 手升盲，最高 6,000/12,000。");
     }
     void pause(){
         panel("练习已暂停");
@@ -343,7 +404,7 @@ public final class MainActivity extends Activity {
         cta("回到牌桌",this::close);
     }
     void showPlayer(int id){
-        if(overlay!=null||id<=0||id>=size)return;
+        if(overlay!=null||id<=0||id>=g.players.length)return;
         Game.Player p=g.players[id];
         panel(p.name+" · "+p.pos);heading(p.style+"型");
         note(p.style.startsWith("紧")?"入池比较谨慎。"+(p.style.endsWith("凶")?"入池后倾向主动下注、加注。":"面对较大压力容易弃牌。"):
@@ -373,7 +434,7 @@ public final class MainActivity extends Activity {
         row("Gauge","对手行动速度",SPEEDS[speed],false,()->options(false));
         row("BookOpen","玩法与位置","",false,this::guide);
         row("RotateCcw","重新开桌","",false,()->{
-            panel("重新开桌？");note("当前"+title(size)+"的筹码和手牌将重置。另一桌会保留。");
+            panel("重新开桌？");note("当前"+title(size)+"的筹码和手牌将重置。其他模式会保留。");
             cta("重新开桌",()->switchTo(size,true));
         });
         note("离线练习 · 虚拟筹码 · 1.0");
@@ -393,7 +454,8 @@ public final class MainActivity extends Activity {
     void guide(){
         panel("玩法与位置");
         heading("牌桌与操作");
-        note("每人从 100 BB 开始。1 BB 是一个大盲注，小盲为 0.5 BB。输光后下一手自动补足。用两张底牌和五张公共牌选出最好的五张。");
+        if(g.tournament)note("每人 1,000 筹码，输光即淘汰。每 6 手涨盲。单挑时庄家兼小盲，翻牌前先行动。点顶部排名查看赛况。");
+        else note("每人从 100 BB 开始。1 BB 是一个大盲注，小盲为 0.5 BB。输光后下一手自动补足。用两张底牌和五张公共牌选出最好的五张。");
         note("过牌不用投入，跟注需要补足差额。加注到的金额包含本轮已投筹码。先选择金额，再按确认。点击头像可以了解对手风格。");
         heading("位置与行动顺序");
         note("BTN 是庄家，SB、BB 是小盲和大盲。UTG 和 UTG+1 属于前位，MP、LJ 在中间，HJ、CO 靠近庄位。翻牌前从大盲左侧开始，翻牌后从庄家左侧开始，均按顺时针行动。");
@@ -408,15 +470,15 @@ public final class MainActivity extends Activity {
     void raise(){
         if(!myTurn()||!g.legal().raise)return;
         Game.Legal l=g.legal();String label=g.bet>0?"加注到":"下注";panel(label);
-        int start=g.street==0?(g.bet<=2?5:g.bet*3):g.bet+(g.pot+l.call+1)/2;
+        int start=g.street==0?(g.bet<=g.bb?5*g.bb/2:g.bet*3):g.bet+(g.pot+l.call+1)/2;
         final int[] amount={Math.max(l.min,Math.min(l.max,start))};
         SeekBar range=new SeekBar(this);range.setMax(l.max-l.min);
         range.setThumbTintList(android.content.res.ColorStateList.valueOf(BLACK));
         range.setProgressTintList(android.content.res.ColorStateList.valueOf(BLACK));
         LinearLayout step=group(false);
-        add(step,ib("Minus","减少 0.5 BB",()->range.setProgress(range.getProgress()-1)),44,44,0);
+        add(step,ib("Minus","减少 "+bb(1),()->range.setProgress(range.getProgress()-1)),44,44,0);
         TextView show=txt("",27,BLACK,true);show.setGravity(Gravity.CENTER);add(step,show,0,54,1);
-        add(step,ib("Plus","增加 0.5 BB",()->range.setProgress(range.getProgress()+1)),44,44,0);
+        add(step,ib("Plus","增加 "+bb(1),()->range.setProgress(range.getProgress()+1)),44,44,0);
         full(sheet,step,60);full(sheet,range,42);
         LinearLayout limits=group(false);
         add(limits,txt("最小 "+bb(l.min),12,GRAY,false),0,-1,1);
@@ -424,7 +486,7 @@ public final class MainActivity extends Activity {
         LinearLayout quick=group(false);
         boolean pre=g.street==0&&g.bet==g.bb;
         int pot=g.pot+l.call;
-        int[] values=pre?new int[]{5,6,8,l.max}:new int[]{g.bet+Math.round(pot/3f),g.bet+Math.round(pot/2f),g.bet+pot,l.max};
+        int[] values=pre?new int[]{5*g.bb/2,3*g.bb,4*g.bb,l.max}:new int[]{g.bet+Math.round(pot/3f),g.bet+Math.round(pot/2f),g.bet+pot,l.max};
         String[] shortcuts=pre?new String[]{"2.5 BB","3 BB","4 BB","全下"}:new String[]{"1/3 池","半池","满池","全下"};
         for(int i=0;i<4;i++){
             int v=values[i];

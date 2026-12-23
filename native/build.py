@@ -76,8 +76,8 @@ def package(work, output):
     run(TOOLS / "apksigner", "verify", "--verbose", "--print-certs", signed)
     run(TOOLS / "zipalign", "-c", "4", signed)
     check = subprocess.check_output([TOOLS / "aapt", "dump", "badging", signed], text=True)
-    for ref in ("package: name='com.pocketpractice.holdem'", "sdkVersion:'26'",
-                "versionCode='2'", "versionName='1.0'", "application-label:'随手德扑'",
+    for ref in ("package: name='com.pocketpractice.holdem.cup'", "sdkVersion:'26'",
+                "versionCode='3'", "versionName='1.1'", "application-label:'随手德扑·赛'",
                 "targetSdkVersion:'35'", "launchable-activity: name='com.pocketpractice.holdem.MainActivity'"):
         if ref not in check:
             raise RuntimeError("Missing APK metadata: " + ref)
@@ -103,7 +103,7 @@ def package(work, output):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--out", type=Path, default=ROOT / "PocketHoldem-1.0.apk")
+    parser.add_argument("--out", type=Path, default=ROOT / "PocketHoldem-1.1.apk")
     args = parser.parse_args()
     os.umask(0o077)
     with tempfile.TemporaryDirectory(prefix="pocket-build-") as tmp:
