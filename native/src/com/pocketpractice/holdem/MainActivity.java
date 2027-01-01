@@ -23,6 +23,23 @@ public final class MainActivity extends Activity {
     final ExecutorService executor=Executors.newSingleThreadExecutor();
     SharedPreferences prefs;
     Game g;
+    TableAudio audio;
+    boolean fresh;
+    void announceCurrent(){
+        audio.resume(g.tournament);
+        audio.cue(Narrator.current(g,fresh),myTurn());fresh=false;
+    }
+    void advance(Runnable action,boolean skip){
+        Narrator.Before before=new Narrator.Before(g);
+        action.run();
+        render();
+        audio.cue(before.after(g,skip,speed),myTurn());
+    }
+    TextView badge(String label){
+        TextView v=txt(label,14,WHITE,true);
+        v.setGravity(Gravity.CENTER);v.setBackground(shape(0xff005642,14,false));
+        pad(v,11,0);return v;
+    }
     static final int CUP=16; // Separate preference slot for the six-seat event.
     int size, speed, level, revision;
     boolean simulating,resumed, teaching, busy;
@@ -33,7 +50,7 @@ public final class MainActivity extends Activity {
     Coach.Result hint;
     final Runnable ai=()->{
         if(resumed && overlay==null && !g.done && g.actor>0) {
-            g.ai(); render();
+            advance(()->g.ai(),false);
         }
     };
     int dp(float f){return Math.round(getResources().getDisplayMetrics().density*f);}
@@ -94,17 +111,21 @@ public final class MainActivity extends Activity {
     String title(int n){return n==CUP?"六人锦标赛":n==6?"六人桌":"九人桌";}
     boolean myTurn(){return !g.done&&g.actor==0;}
     void switchTo(int n,boolean reset){
+        audio.pause();
         size=n;
         String raw=reset?null:prefs.getString("table"+n,null);
         g=null;
         if(raw!=null)try{g=Game.load(raw);}catch(Exception ignored){}
         if(g==null || g.tournament!=(n==CUP) || g.players.length!=(n==CUP?6:n))
             g=n==CUP?Game.tournament():Game.create(n);
-        close();render();
+        fresh=raw==null;
+        close();render();if(resumed)announceCurrent();
     }
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
         prefs=getSharedPreferences("sessions",MODE_PRIVATE);
+        audio=new TableAudio(this,prefs);
+        setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
         speed=prefs.getInt("speed",1);level=prefs.getInt("level",0);
         root=new FrameLayout(this);root.setBackgroundColor(WHITE);
         content=new FrameLayout(this);
@@ -132,9 +153,9 @@ public final class MainActivity extends Activity {
             if(d-b!=od-ob)main.post(()->{header();controls();});
         });
     }
-    @Override public void onPause(){resumed=false;if(simulating)close();main.removeCallbacks(ai);super.onPause();}
-    @Override public void onResume(){super.onResume();resumed=true;schedule();}
-    @Override public void onDestroy(){revision++;executor.shutdownNow();main.removeCallbacksAndMessages(null);super.onDestroy();}
+    @Override public void onPause(){resumed=false;audio.pause();if(simulating)close();main.removeCallbacks(ai);super.onPause();}
+    @Override public void onResume(){super.onResume();resumed=true;if(overlay==null)announceCurrent();schedule();}
+    @Override public void onDestroy(){audio.destroy();revision++;executor.shutdownNow();main.removeCallbacksAndMessages(null);super.onDestroy();}
     @Override public void onBackPressed(){back();}
     void back(){
         if(overlay!=null){close();return;}
@@ -205,7 +226,7 @@ public final class MainActivity extends Activity {
     }
     void action(String type,int amount){
         if(!myTurn())return;
-        close();last=SystemClock.elapsedRealtime();g.act(type,amount);render();
+        close();last=SystemClock.elapsedRealtime();advance(()->g.act(type,amount),false);
     }
     void controls(){
         dock.removeAllViews();
@@ -224,16 +245,17 @@ public final class MainActivity extends Activity {
             add(top,result,0,-1,1);add(top,link("详情  ›",this::result),60,-1,0);
             if(g.finished())add(choices,button("查看最终排名",BLACK,this::standings),0,-1,1);
             else if(g.tournament&&g.ranks[0]>0)add(choices,button("模拟至完赛 · 查看排名",BLACK,this::finishEvent),0,-1,1);
-            else add(choices,button("下一手",BLACK,()->{if(unlocked()){g.next();render();}}),0,-1,1);
+            else add(choices,button("下一手",BLACK,()->{if(unlocked())advance(()->g.next(),false);}),0,-1,1);
         }else if(!myTurn()){
             Game.Player p=g.players[g.actor];
-            add(top,txt(p.name+" 正在行动",14,GRAY,false),0,-1,1);add(top,txt(p.pos,13,GRAY,false),-2,-1,0);
+            add(top,badge(p.name+" · 行动中"),-2,30,0);flex(top);add(top,txt(p.pos,13,GRAY,false),-2,-1,0);
             boolean folded=g.players[0].folded,all=g.players[0].allin;
             add(choices,button(folded?"直接下一手":all?"查看摊牌":"快进到我的回合",all||folded?BLACK:PALE,()->{
                 if(!unlocked())return;
+                advance(()->{
                 int count=0;while(!g.done&&g.actor>0&&count++<600)g.ai();
-                if(g.done&&folded)g.next();
-                render();
+                if(g.done&&folded&&!g.finished())g.next();
+                },true);
             }),0,-1,1);
         }else{
             if(level!=2){
@@ -248,9 +270,9 @@ public final class MainActivity extends Activity {
                 click(trigger,0,20,false,this::analyze);
                 trigger.setContentDescription("实时教练"+(teaching?"已开启":"已关闭"));
                 add(top,trigger,-2,-1,0);flex(top);
-                add(top,txt("轮到你了",13,GREEN,false),-2,-1,0);
+                add(top,badge("轮到你了"),-2,30,0);
             }else{
-                add(top,txt("轮到你了",14,BLACK,true),0,-1,1);
+                add(top,badge("轮到你了"),-2,30,0);flex(top);
                 add(top,link("查看提示",this::analyze),-2,-1,0);
             }
             if(teaching){
@@ -291,13 +313,15 @@ public final class MainActivity extends Activity {
     View divider(){View v=new View(this);v.setBackgroundColor(RULE);return v;}
 
     void close(){
+        boolean hadPanel=overlay!=null;
         simulating=false;
         if(overlay!=null){content.removeView(overlay);overlay=null;sheet=null;}
         screen.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        if(hadPanel&&resumed)audio.resume(g.tournament);
         schedule();
     }
     void panel(String name){
-        close();main.removeCallbacks(ai);
+        close();main.removeCallbacks(ai);audio.cancel();
         screen.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         overlay=new FrameLayout(this);overlay.setBackgroundColor(0x58000000);
         overlay.setOnClickListener(v->close());
@@ -358,7 +382,9 @@ public final class MainActivity extends Activity {
         });
     }
     void standings(){
+        boolean automatic=simulating;
         panel(g.finished()?"最终排名":"锦标赛排名");
+        audio.cue(new Narrator.Cue(automatic?Narrator.Fx.AWARD:null,Narrator.rank(g),true),false);
         heading(g.ranks[0]>0?"你获得第 "+g.ranks[0]+" 名":"剩余 "+g.remaining()+" 人 · 第 "+g.level()+" 级");
         ArrayList<Game.Player> order=new ArrayList<>();
         for(Game.Player p:g.players)order.add(p);
@@ -385,7 +411,7 @@ public final class MainActivity extends Activity {
         note("每人 1,000 筹码，不补码。每 6 手升盲，最高 6,000/12,000。");
     }
     void pause(){
-        panel("练习已暂停");
+        panel("练习已暂停");audio.pause();
         heading(title(size)+" · 第 "+g.hand+" 手");
         note(STREETS[g.street]+" · 底池 "+bb(g.pot));
         cta("继续练习",this::close);
@@ -427,17 +453,35 @@ public final class MainActivity extends Activity {
         row("History","本手记录","",false,this::history);
     }
     String card(int c){return "♠♥♦♣".charAt(c/13)+(c%13==8?"10":String.valueOf("23456789TJQKA".charAt(c%13)));}
+    void sounds(){
+        panel("牌桌声音");
+        String[] keys={"effects","voice","music"};
+        String[] names={"牌桌音效","中文旁白","锦标赛音乐"};
+        String[] info={"发牌、筹码、结算与轮到你的提示",audio.voiceState(),"仅在六人锦标赛播放，播报时音量降低"};
+        for(int i=0;i<keys.length;i++){
+            String key=keys[i];
+            boolean enabled=audio.on(key);
+            row(null,names[i]+(enabled?" · 开":" · 关"),info[i],enabled,()->{audio.toggle(key);sounds();});
+        }
+        row(null,"试听当前局面","按手机媒体音量播放",false,()->audio.cue(Narrator.current(g,false),myTurn()));
+        note("旁白使用系统离线中文语音。若没有声音，请检查媒体音量和系统文字转语音的中文语音包。快速模式优先提示你的回合和结算。");
+    }
+    String version(){
+        try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}
+        catch(android.content.pm.PackageManager.NameNotFoundException e){return "";}
+    }
     void menu(){
-        panel("随手德扑");
+        panel("随手德扑·语音");
         row("UsersRound","选择牌桌",title(size),false,this::tables);
         row("Sparkles","教练提示",LEVELS[level],false,()->options(true));
+        row(null,"牌桌声音","音效、中文旁白和锦标赛音乐",false,this::sounds);
         row("Gauge","对手行动速度",SPEEDS[speed],false,()->options(false));
         row("BookOpen","玩法与位置","",false,this::guide);
         row("RotateCcw","重新开桌","",false,()->{
             panel("重新开桌？");note("当前"+title(size)+"的筹码和手牌将重置。其他模式会保留。");
             cta("重新开桌",()->switchTo(size,true));
         });
-        note("离线练习 · 虚拟筹码 · 1.0");
+        note("离线练习 · 虚拟筹码 · "+version());
     }
     void options(boolean teachingMode){
         panel(teachingMode?"教练提示":"对手行动速度");

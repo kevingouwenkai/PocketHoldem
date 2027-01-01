@@ -34,9 +34,9 @@ def tests():
                 source_file.replace(dest)
         subprocess.run(["java", "-jar", cache / "ecj.jar", "-8", "-proc:none",
                         "-encoding", "UTF-8", "-classpath", cache / "json.jar",
-                        "-d", output, source / "Game.java", source / "Coach.java",
+                        "-d", output, source / "Game.java", source / "Coach.java", source / "Narrator.java",
                         *sorted((HERE / "checks").glob("*.java"))], check=True)
-        for name in ("GameTest", "SessionTest", "TournamentTest"):
+        for name in ("GameTest", "SessionTest", "TournamentTest", "AudioTest"):
             subprocess.run(["java", "-cp", os.pathsep.join([str(cache / "json.jar"), tmp]),
                             name], check=True)
 

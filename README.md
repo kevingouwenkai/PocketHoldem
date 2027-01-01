@@ -8,9 +8,17 @@
   <img src="docs/screenshots/raise.png" width="30%" alt="选择加注金额并确认">
 </p>
 
-## 1.1 · 六人锦标赛
+## 1.2 · 行动提示与牌桌声音
 
-安装后打开「随手德扑·赛」，点顶部桌名 → 六人锦标赛。并存版包名为 `com.pocketpractice.holdem.cup`，和 1.0 的签名不同。保留旧版即可，旧进度不会迁移。下方截图展示普通练习。
+- 当前玩家有深色边框和「行动中」标识，轮到自己时手牌和操作区同时高亮。
+- 左上角菜单 → 牌桌声音，可分别切换音效、中文旁白、锦标赛音乐。可点「试听当前局面」。所有开关保存在设备上。
+- 跟注播实际补入量，加注播本轮加到的总额。普通练习用大盲，锦标赛用筹码。为避免积压，连续行动只播重要信息，快速模式略过中间对手动作。原来的三档行动速度不变。
+- 请使用媒体音量。中文旁白使用手机已安装的离线中文 TTS 语音。若设备缺少语音包，仍显示文字并保留桌面音效。不会自动下载语音。
+- 安装「随手德扑·语音」即可与 1.0、1.1 并存。新版独立存档，锦标赛从头开始。保留原来的应用可继续旧牌局。
+
+## 六人锦标赛
+
+安装后打开「随手德扑·语音」，点顶部桌名 → 六人锦标赛。并存版包名为 `com.pocketpractice.holdem.voice`。上方截图展示早期版本的普通练习。
 
 - 每人 1,000 虚拟筹码，固定总量 6,000。无充值、真钱或奖励兑换。每 6 手升一级，大盲依次为 20、30、50、80、120、200、300、500、800、1,200、2,000、3,000、6,000、12,000，之后封顶，小盲为大盲一半。
 - 顶部显示手数、剩余人数或单挑阶段、级别与大小盲。点「排名」查看实时榜，进行中的一手按发牌前筹码排序。普通练习仍以 BB 显示。
@@ -48,12 +56,12 @@
 
 ```sh
 export POCKET_SDK="$HOME/.cache/pocket-holdem/sdk"
-export POCKET_SIGNING_DIR="$HOME/.local/share/pocket-holdem/signing"
+export POCKET_SIGNING_DIR="$HOME/.local/share/pocket-holdem-voice/signing"
 python3 native/get_tools.py
 python3 native/build.py
 ```
 
-构建产物为 `PocketHoldem-1.1.apk`。首次运行会生成本地签名，后续覆盖安装需保留同一签名。详见 [Android 构建说明](native/README.md)。
+构建产物为 `PocketHoldem-1.2.apk`。正式构建要求语音版原签名。无原签名可使用 --test-key 或 --unsigned。详见 [Android 构建说明](native/README.md)。
 
 ## 运行测试
 

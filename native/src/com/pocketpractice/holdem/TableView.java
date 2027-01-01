@@ -8,6 +8,7 @@ import java.io.IOException;
 
 /** Offline table. Private cards may only be painted for the hero or a live showdown hand. */
 final class TableView extends View {
+    private static final int ACTIVE=0xff005642;
     private static final int INK=0xff181818, GRAY=0xff707070, GREEN=0xff08795b,
         RED=0xffcd3845, LIGHT=0xff929292, WHITE=0xffffffff;
     private static final String[] FACES={"2","3","4","5","6","7","8","9","10","J","Q","K","A"};
@@ -135,6 +136,15 @@ final class TableView extends View {
         y=clamp(y,4+height*.5f,h-height*.5f-3);
         float top=y-height/2, cy=top+s/2;
         seats[i].set(x-width/2,top,x+width/2,top+height);
+        if(acting){
+            box.set(seats[i]);box.inset(1,-2);
+            fill(0xffe3f7ef);c.drawRoundRect(box,10,10,p);
+            stroke(ACTIVE,2.5f);c.drawRoundRect(box,10,10,p);
+            float label=top+height-line;
+            box.set(x-width/2+2,label,x+width/2-2,top+height+1);
+            fill(ACTIVE);c.drawRoundRect(box,6,6,p);
+            c.drawRect(box.left,label,box.right,label+line*.55f,p);
+        }
         if(g.showdown&&!v.folded){
             float ch=clamp(s,24,40);
             for(int k=0;k<2;k++) card(c,v.cards[k],x+(k==0?-1:1)*(ch*.365f+1),cy,ch);
@@ -146,8 +156,8 @@ final class TableView extends View {
         text(c,v.name,x-(pos*scale+3)/2,by,f*scale,v.folded?LIGHT:INK,medium,width);
         text(c,v.pos,x+(n*scale+3)/2,by,ps*scale,v.folded?LIGHT:GRAY,Typeface.DEFAULT,width);
         text(c,bb(v.stack),x,by+line,f,v.folded?LIGHT:0xff484848,Typeface.DEFAULT,width);
-        String state=g.ranks[i]>1?"第 "+g.ranks[i]+" 名":won?"赢 "+bb(g.payouts[i]):v.folded?"弃牌":v.allin?"全下":acting?"思考中":v.last;
-        text(c,state,x,by+2*line,f*.98f,v.folded?LIGHT:GREEN,medium,width);
+        String state=g.ranks[i]>1?"第 "+g.ranks[i]+" 名":won?"赢 "+bb(g.payouts[i]):v.folded?"弃牌":v.allin?"全下":acting?"行动中":v.last;
+        text(c,state,x,by+2*line,acting?f:f*.98f,acting?WHITE:v.folded?LIGHT:GREEN,acting?Typeface.DEFAULT_BOLD:medium,width-4);
     }
     private void community(Canvas c){
         float ch=Math.min(clamp(h*.117f,39,75),w*.173f);
@@ -179,6 +189,12 @@ final class TableView extends View {
         float ty=h-f*.65f-6, sy=ty-f*1.36f;
         float height=Math.min(clamp(h*(nine?.139f:.152f),44,nine?85:98),w*(nine?.205f:.26f));
         float cy=sy-height/2-f*1.42f;
+        if(g.actor==0){
+            float half=height*.795f+5;
+            box.set(w/2-half,cy-height*.54f-3,w/2+half,cy+height*.54f+3);
+            fill(0xffe3f7ef);c.drawRoundRect(box,11,11,p);
+            stroke(ACTIVE,2.7f);c.drawRoundRect(box,11,11,p);
+        }
         for(int j=0;j<2;j++){
             float sign=j*2-1,x=w/2+sign*(height*.365f+1.5f);
             c.save(); c.rotate(sign*4,x,cy);
